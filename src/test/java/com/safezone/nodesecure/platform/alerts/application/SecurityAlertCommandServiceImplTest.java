@@ -10,6 +10,9 @@ import com.safezone.nodesecure.platform.alerts.domain.model.valueobjects.AlertSe
 import com.safezone.nodesecure.platform.alerts.domain.model.valueobjects.AlertStatus;
 import com.safezone.nodesecure.platform.alerts.domain.model.valueobjects.AlertType;
 import com.safezone.nodesecure.platform.alerts.domain.repositories.SecurityAlertRepository;
+import com.safezone.nodesecure.platform.sensors.domain.model.aggregates.PhysicalEvent;
+import com.safezone.nodesecure.platform.sensors.domain.model.valueobjects.PhysicalEventType;
+import com.safezone.nodesecure.platform.sensors.domain.repositories.PhysicalEventRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -24,13 +27,19 @@ class SecurityAlertCommandServiceImplTest {
     private static final Instant NOW = Instant.parse("2026-11-11T10:00:00Z");
 
     private final Map<Long, SecurityAlert> alerts = new HashMap<>();
+    private final Map<Long, PhysicalEvent> physicalEvents = new HashMap<>();
     private final List<Object> publishedEvents = new ArrayList<>();
     private SecurityAlertCommandServiceImpl service;
 
     @BeforeEach
     void setUp() {
         alerts.clear();
+        physicalEvents.clear();
         publishedEvents.clear();
+
+        physicalEvents.put(2L, PhysicalEvent.restore(
+                2L, 1L, 5L, 3L, PhysicalEventType.DOOR_OPENED, NOW, false));
+
         SecurityAlertRepository repository = new SecurityAlertRepository() {
             public SecurityAlert save(SecurityAlert alert) {
                 var id = alert.getId() != null ? alert.getId() : (long) alerts.size() + 1;
@@ -41,18 +50,51 @@ class SecurityAlertCommandServiceImplTest {
                 alerts.put(id, saved);
                 return saved;
             }
-            public Optional<SecurityAlert> findById(Long id) { return Optional.ofNullable(alerts.get(id)); }
-            public Optional<SecurityAlert> findByIdForUpdate(Long id) { return findById(id); }
+
+            public Optional<SecurityAlert> findById(Long id) {
+                return Optional.ofNullable(alerts.get(id));
+            }
+
+            public Optional<SecurityAlert> findByIdForUpdate(Long id) {
+                return findById(id);
+            }
+
             public List<SecurityAlert> findAll(AlertStatus status, AlertSeverity severity, Long warehouseId,
-                                               java.util.Collection<Long> allowedWarehouseIds) {
+                                               Collection<Long> allowedWarehouseIds) {
                 return List.copyOf(alerts.values());
             }
         };
-        service = new SecurityAlertCommandServiceImpl(repository, publishedEvents::add, Clock.fixed(NOW, ZoneOffset.UTC));
+
+        PhysicalEventRepository physicalEventRepository = new PhysicalEventRepository() {
+            public PhysicalEvent save(PhysicalEvent event) {
+                physicalEvents.put(event.getId(), event);
+                return event;
+            }
+
+            public List<PhysicalEvent> findAllByCompanyId(Long companyId) {
+                return physicalEvents.values().stream()
+                        .filter(event -> Objects.equals(event.getCompanyId(), companyId))
+                        .toList();
+            }
+
+            public Optional<PhysicalEvent> findByIdAndCompanyId(Long id, Long companyId) {
+                return Optional.ofNullable(physicalEvents.get(id))
+                        .filter(event -> Objects.equals(event.getCompanyId(), companyId));
+            }
+
+            public boolean existsBySensorNodeId(Long sensorNodeId) {
+                return physicalEvents.values().stream()
+                        .anyMatch(event -> Objects.equals(event.getSensorNodeId(), sensorNodeId));
+            }
+        };
+
+        service = new SecurityAlertCommandServiceImpl(
+                repository, physicalEventRepository, publishedEvents::add, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     private Long raise() {
-        return service.handle(new RaiseSecurityAlertCommand(1L, 3L, 2L, AlertType.UNAUTHORIZED_ACCESS, null, "Access out of shift"))
+        return service.handle(new RaiseSecurityAlertCommand(
+                1L, 3L, 2L, AlertType.UNAUTHORIZED_ACCESS, null, "Access out of shift"))
                 .success().orElseThrow().getId();
     }
 
@@ -64,15 +106,20 @@ class SecurityAlertCommandServiceImplTest {
         assertEquals(AlertSeverity.CRITICAL, alert.getSeverity());
         assertEquals(NOW, alert.getRaisedAt());
         assertEquals(1, publishedEvents.size());
+        assertFalse(physicalEvents.get(2L).isReconciled());
     }
 
     @Test
-    void falseAlarmClosesTheAlertAndPublishesEvent() {
+    void falseAlarmClosesAlertWithoutReconcilingPhysicalEvent() {
         var id = raise();
         publishedEvents.clear();
-        var result = service.handle(new MarkAlertAsFalseAlarmCommand(id, "Autorizado verbalmente", "lanahua"));
+
+        var result = service.handle(
+                new MarkAlertAsFalseAlarmCommand(id, "Autorizado verbalmente", "lanahua"));
+
         assertEquals(AlertStatus.FALSE_ALARM, result.success().orElseThrow().getStatus());
         assertEquals(1, publishedEvents.size());
+        assertFalse(physicalEvents.get(2L).isReconciled());
     }
 
     @Test
@@ -84,16 +131,43 @@ class SecurityAlertCommandServiceImplTest {
     }
 
     @Test
+    void reconciliationMarksAlertAndPhysicalEvent() {
+        var id = raise();
+        publishedEvents.clear();
+
+        var result = service.handle(new ReconcileAlertCommand(id, null, "lanahua", 1L));
+
+        assertEquals(AlertStatus.RECONCILED, result.success().orElseThrow().getStatus());
+        assertTrue(physicalEvents.get(2L).isReconciled());
+        assertEquals(1, publishedEvents.size());
+    }
+
+    @Test
+    void reconciliationRejectsPhysicalEventFromAnotherCompany() {
+        var id = raise();
+
+        var result = service.handle(new ReconcileAlertCommand(id, null, "lanahua", 999L));
+
+        assertInstanceOf(SecurityAlertCommandFailure.NotFound.class, result.failure().orElseThrow());
+        assertEquals(AlertStatus.OPEN, alerts.get(id).getStatus());
+        assertFalse(physicalEvents.get(2L).isReconciled());
+    }
+
+    @Test
     void closingTwiceReturnsAlreadyResolved() {
         var id = raise();
-        service.handle(new ReconcileAlertCommand(id, null, "lanahua"));
-        var second = service.handle(new MarkAlertAsFalseAlarmCommand(id, "Otro intento de cierre", "lanahua"));
+        service.handle(new ReconcileAlertCommand(id, null, "lanahua", 1L));
+
+        var second = service.handle(
+                new MarkAlertAsFalseAlarmCommand(id, "Otro intento de cierre", "lanahua"));
+
         assertInstanceOf(SecurityAlertCommandFailure.AlreadyResolved.class, second.failure().orElseThrow());
+        assertTrue(physicalEvents.get(2L).isReconciled());
     }
 
     @Test
     void unknownAlertReturnsNotFound() {
-        var result = service.handle(new ReconcileAlertCommand(99L, null, "lanahua"));
+        var result = service.handle(new ReconcileAlertCommand(99L, null, "lanahua", 1L));
         assertInstanceOf(SecurityAlertCommandFailure.NotFound.class, result.failure().orElseThrow());
     }
 }

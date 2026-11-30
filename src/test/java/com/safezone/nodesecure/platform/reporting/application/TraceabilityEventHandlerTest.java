@@ -59,7 +59,7 @@ class TraceabilityEventHandlerTest {
 
         TraceabilityRecorder recorder2 = mock(TraceabilityRecorder.class);
         TraceabilityEventHandler handler2 = new TraceabilityEventHandler(recorder2);
-        handler2.on(new PhysicalEventReceivedEvent(4L, 3L, 9L, PhysicalEventType.NODE_DISCONNECTED, NOW));
+        handler2.on(new PhysicalEventReceivedEvent(31L, 4L, 3L, 9L, PhysicalEventType.NODE_DISCONNECTED, NOW));
         ArgumentCaptor<Event> captor = ArgumentCaptor.forClass(Event.class);
         verify(recorder2).record(captor.capture());
         assertThat(captor.getValue().recordType()).isEqualTo(TraceabilityRecordType.NODE_DISCONNECTION);
@@ -68,7 +68,7 @@ class TraceabilityEventHandlerTest {
 
     @Test
     void doorOpeningIsPhysicalAccess() {
-        handler.on(new PhysicalEventReceivedEvent(4L, 3L, 9L, PhysicalEventType.DOOR_OPENED, NOW));
+        handler.on(new PhysicalEventReceivedEvent(31L, 4L, 3L, 9L, PhysicalEventType.DOOR_OPENED, NOW));
         assertThat(captured().recordType()).isEqualTo(TraceabilityRecordType.PHYSICAL_ACCESS);
     }
 

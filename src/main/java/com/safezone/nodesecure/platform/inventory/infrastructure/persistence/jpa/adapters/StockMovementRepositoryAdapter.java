@@ -10,6 +10,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Repository;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -34,12 +35,23 @@ public class StockMovementRepositoryAdapter implements StockMovementRepository {
     }
 
     @Override
+    public boolean existsByCompanyIdAndWarehouseIdAndOccurredAtBetween(
+            Long companyId, Long warehouseId, Instant start, Instant end) {
+        if (companyId == null || warehouseId == null || start == null || end == null || start.isAfter(end)) {
+            return false;
+        }
+        return jpa.existsByCompanyIdAndWarehouseIdAndOccurredAtBetween(
+                companyId, warehouseId, start, end);
+    }
+
+    @Override
     public List<StockMovement> findAll(Long companyId, Long productId, Long warehouseId, StockMovementType type,
                                        java.util.Collection<Long> warehouseScope) {
         if (companyId == null || (warehouseScope != null && warehouseScope.isEmpty())) {
             return List.of();
         }
-        Specification<StockMovementJpaEntity> spec = (root, query, cb) -> cb.equal(root.get("companyId"), companyId);
+        Specification<StockMovementJpaEntity> spec =
+                (root, query, cb) -> cb.equal(root.get("companyId"), companyId);
         if (warehouseScope != null) {
             spec = spec.and((root, query, cb) -> root.get("warehouseId").in(warehouseScope));
         }

@@ -7,6 +7,7 @@ import com.safezone.nodesecure.platform.sensors.infrastructure.persistence.jpa.r
 import org.springframework.stereotype.Component;
 
 import java.util.List;
+import java.util.Optional;
 
 @Component
 public class PhysicalEventRepositoryAdapter implements PhysicalEventRepository {
@@ -20,5 +21,6 @@ public class PhysicalEventRepositoryAdapter implements PhysicalEventRepository {
 
     @Override public PhysicalEvent save(PhysicalEvent event) { return mapper.toDomain(jpa.saveAndFlush(mapper.toEntity(event))); }
     @Override public List<PhysicalEvent> findAllByCompanyId(Long companyId) { return jpa.findAllByCompanyIdOrderByOccurredAtDesc(companyId).stream().map(mapper::toDomain).toList(); }
+    @Override public Optional<PhysicalEvent> findByIdAndCompanyId(Long id, Long companyId) { return jpa.findByIdAndCompanyId(id, companyId).map(mapper::toDomain); }
     @Override public boolean existsBySensorNodeId(Long sensorNodeId) { return jpa.existsBySensorNodeId(sensorNodeId); }
 }

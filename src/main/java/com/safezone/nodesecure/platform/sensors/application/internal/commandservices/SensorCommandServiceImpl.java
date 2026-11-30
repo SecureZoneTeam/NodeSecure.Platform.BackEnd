@@ -7,6 +7,7 @@ import com.safezone.nodesecure.platform.sensors.application.commands.*;
 import com.safezone.nodesecure.platform.sensors.application.commandservices.SensorCommandFailure;
 import com.safezone.nodesecure.platform.sensors.application.commandservices.SensorCommandService;
 import com.safezone.nodesecure.platform.sensors.domain.model.aggregates.PhysicalEvent;
+import com.safezone.nodesecure.platform.sensors.domain.model.events.PhysicalEventReceivedEvent;
 import com.safezone.nodesecure.platform.sensors.domain.model.aggregates.SensorNode;
 import com.safezone.nodesecure.platform.sensors.domain.model.valueobjects.MacAddress;
 import com.safezone.nodesecure.platform.sensors.domain.model.valueobjects.PhysicalEventType;
@@ -134,9 +135,10 @@ public class SensorCommandServiceImpl implements SensorCommandService {
         SensorNode savedNode = sensorRepository.save(node);
         PhysicalEvent event = PhysicalEvent.create(savedNode.getCompanyId(), savedNode.getId(), savedNode.getZoneId(),
                 eventType, command.occurredAt());
-        List<DomainEvent> events = event.pullDomainEvents();
         PhysicalEvent savedEvent = eventRepository.save(event);
-        events.forEach(publisher::publishEvent);
+        publisher.publishEvent(new PhysicalEventReceivedEvent(
+                savedEvent.getId(), savedEvent.getCompanyId(), savedEvent.getSensorNodeId(),
+                savedEvent.getZoneId(), savedEvent.getEventType(), savedEvent.getOccurredAt()));
         return Result.success(savedEvent);
     }
 

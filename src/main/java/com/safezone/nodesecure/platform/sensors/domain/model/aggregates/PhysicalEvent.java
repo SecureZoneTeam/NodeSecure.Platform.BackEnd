@@ -1,7 +1,6 @@
 package com.safezone.nodesecure.platform.sensors.domain.model.aggregates;
 
 import com.safezone.nodesecure.platform.shared.domain.aggregates.AbstractDomainAggregateRoot;
-import com.safezone.nodesecure.platform.sensors.domain.model.events.PhysicalEventReceivedEvent;
 import com.safezone.nodesecure.platform.sensors.domain.model.valueobjects.PhysicalEventType;
 
 import java.time.Instant;
@@ -31,15 +30,18 @@ public final class PhysicalEvent extends AbstractDomainAggregateRoot {
 
     public static PhysicalEvent create(Long companyId, Long sensorNodeId, Long zoneId,
                                        PhysicalEventType eventType, Instant occurredAt) {
-        PhysicalEvent event = new PhysicalEvent(null, companyId, sensorNodeId, zoneId, eventType, occurredAt, false);
-        event.registerEvent(new PhysicalEventReceivedEvent(companyId, sensorNodeId, zoneId, eventType, occurredAt));
-        return event;
+        return new PhysicalEvent(null, companyId, sensorNodeId, zoneId, eventType, occurredAt, false);
     }
 
     public static PhysicalEvent restore(Long id, Long companyId, Long sensorNodeId, Long zoneId,
                                         PhysicalEventType eventType, Instant occurredAt, boolean reconciled) {
         if (id == null || id <= 0) throw new IllegalArgumentException("sensor.error.event.id.invalid");
         return new PhysicalEvent(id, companyId, sensorNodeId, zoneId, eventType, occurredAt, reconciled);
+    }
+
+    public PhysicalEvent markAsReconciled() {
+        if (reconciled) return this;
+        return new PhysicalEvent(id, companyId, sensorNodeId, zoneId, eventType, occurredAt, true);
     }
 
     private static Long requirePositive(Long value, String key) {

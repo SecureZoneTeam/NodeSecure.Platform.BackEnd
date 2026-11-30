@@ -5,6 +5,6 @@ import com.safezone.nodesecure.platform.sensors.domain.model.valueobjects.Physic
 import java.time.Instant;
 
 /** Published after a physical event is persisted, for Alert/Traceability consumers. */
-public record PhysicalEventReceivedEvent(Long companyId, Long sensorNodeId, Long zoneId,
+public record PhysicalEventReceivedEvent(Long physicalEventId, Long companyId, Long sensorNodeId, Long zoneId,
                                           PhysicalEventType eventType, Instant occurredAt) implements DomainEvent {
 }

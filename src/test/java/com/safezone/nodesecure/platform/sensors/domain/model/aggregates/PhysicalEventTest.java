@@ -14,6 +14,6 @@ class PhysicalEventTest {
         assertEquals(PhysicalEventType.DOOR_OPENED, event.getEventType());
         assertEquals(occurredAt, event.getOccurredAt());
         assertFalse(event.isReconciled());
-        assertEquals(1, event.pullDomainEvents().size());
+        assertTrue(event.pullDomainEvents().isEmpty());
     }
 }

@@ -129,8 +129,7 @@ public class SecurityAlertsController {
         if (findVisible(id).isEmpty()) {
             return AlertProblemResponseMapper.notFound(messageSource, "alert.error.notFoundById", id);
         }
-        var result = commandService.handle(new ReconcileAlertCommand(id, resource.justification(),
-                iamFacade.currentUsername()));
+        var result = commandService.handle(new ReconcileAlertCommand(id, resource.justification(), iamFacade.currentUsername(), iamFacade.requireCompanyId()));
         return SecurityAlertCommandHttpResponseMapper.toResponseEntityFromResult(result, messageSource, HttpStatus.OK);
     }
 
