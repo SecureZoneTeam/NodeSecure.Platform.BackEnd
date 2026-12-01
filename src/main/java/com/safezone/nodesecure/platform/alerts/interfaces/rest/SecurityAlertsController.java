@@ -17,6 +17,7 @@ import com.safezone.nodesecure.platform.alerts.interfaces.rest.transform.RaiseSe
 import com.safezone.nodesecure.platform.alerts.interfaces.rest.transform.SecurityAlertCommandHttpResponseMapper;
 import com.safezone.nodesecure.platform.alerts.interfaces.rest.transform.SecurityAlertResourceMapper;
 import com.safezone.nodesecure.platform.iam.interfaces.acl.IamContextFacade;
+import com.safezone.nodesecure.platform.sensors.interfaces.acl.SensorContextFacade;
 import com.safezone.nodesecure.platform.warehouses.interfaces.acl.WarehouseContextFacade;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -49,17 +50,20 @@ public class SecurityAlertsController {
     private final SecurityAlertQueryService queryService;
     private final IamContextFacade iamFacade;
     private final WarehouseContextFacade warehouseFacade;
+    private final SensorContextFacade sensorFacade;
     private final MessageSource messageSource;
 
     public SecurityAlertsController(SecurityAlertCommandService commandService,
                                     SecurityAlertQueryService queryService,
                                     IamContextFacade iamFacade,
                                     WarehouseContextFacade warehouseFacade,
+                                    SensorContextFacade sensorFacade,
                                     MessageSource messageSource) {
         this.commandService = commandService;
         this.queryService = queryService;
         this.iamFacade = iamFacade;
         this.warehouseFacade = warehouseFacade;
+        this.sensorFacade = sensorFacade;
         this.messageSource = messageSource;
     }
 
@@ -76,6 +80,10 @@ public class SecurityAlertsController {
                 .map(zone -> !Objects.equals(zone.warehouseId(), resource.warehouseId()))
                 .orElse(true)) {
             return AlertProblemResponseMapper.notFound(messageSource, "alert.error.zoneNotFound", resource.zoneId());
+        }
+        if (resource.physicalEventId() != null && !physicalEventBelongsToWarehouse(resource)) {
+            return AlertProblemResponseMapper.notFound(messageSource, "alert.error.physicalEventNotFound",
+                    resource.physicalEventId());
         }
         var result = commandService.handle(RaiseSecurityAlertCommandMapper.toCommandFromResource(resource));
         return SecurityAlertCommandHttpResponseMapper.toResponseEntityFromResult(result, messageSource, HttpStatus.CREATED);
@@ -131,6 +139,18 @@ public class SecurityAlertsController {
         }
         var result = commandService.handle(new ReconcileAlertCommand(id, resource.justification(), iamFacade.currentUsername(), iamFacade.requireCompanyId()));
         return SecurityAlertCommandHttpResponseMapper.toResponseEntityFromResult(result, messageSource, HttpStatus.OK);
+    }
+
+    /**
+     * The linked physical event must be of the caller's organization and come from a zone of the alert's
+     * warehouse; otherwise the alert would point to another tenant's event and could never be reconciled.
+     */
+    private boolean physicalEventBelongsToWarehouse(RaiseSecurityAlertResource resource) {
+        Long companyId = iamFacade.requireCompanyId();
+        return sensorFacade.findPhysicalEventZoneId(resource.physicalEventId(), companyId)
+                .flatMap(zoneId -> warehouseFacade.findZoneConfiguration(zoneId, companyId))
+                .map(zone -> Objects.equals(zone.warehouseId(), resource.warehouseId()))
+                .orElse(false);
     }
 
     private Optional<SecurityAlert> findVisible(Long id) {

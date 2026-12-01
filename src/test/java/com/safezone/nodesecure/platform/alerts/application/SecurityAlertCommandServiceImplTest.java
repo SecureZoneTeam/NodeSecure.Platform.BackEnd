@@ -143,13 +143,30 @@ class SecurityAlertCommandServiceImplTest {
     }
 
     @Test
-    void reconciliationRejectsPhysicalEventFromAnotherCompany() {
+    void reconciliationNeverTouchesAPhysicalEventOfAnotherCompany() {
+        // The alert links event 2 of company 1 but is reconciled by company 999 (legacy link created
+        // before the link was validated): the alert closes, the foreign event is left untouched.
         var id = raise();
+        publishedEvents.clear();
 
-        var result = service.handle(new ReconcileAlertCommand(id, null, "lanahua", 999L));
+        var result = service.handle(new ReconcileAlertCommand(id, "Conteo físico correcto", "owner", 999L));
 
-        assertInstanceOf(SecurityAlertCommandFailure.NotFound.class, result.failure().orElseThrow());
-        assertEquals(AlertStatus.OPEN, alerts.get(id).getStatus());
+        assertEquals(AlertStatus.RECONCILED, result.success().orElseThrow().getStatus());
+        assertEquals(AlertStatus.RECONCILED, alerts.get(id).getStatus());
+        assertEquals("Conteo físico correcto", alerts.get(id).getJustification());
+        assertFalse(physicalEvents.get(2L).isReconciled());
+        assertEquals(1, publishedEvents.size());
+    }
+
+    @Test
+    void reconciliationOfAnAlertWithoutPhysicalEventAcceptsEmptyJustification() {
+        var id = service.handle(new RaiseSecurityAlertCommand(
+                        1L, 3L, null, AlertType.NODE_DISCONNECTION, null, "Node lost"))
+                .success().orElseThrow().getId();
+
+        var result = service.handle(new ReconcileAlertCommand(id, null, "owner", 1L));
+
+        assertEquals(AlertStatus.RECONCILED, result.success().orElseThrow().getStatus());
         assertFalse(physicalEvents.get(2L).isReconciled());
     }
 

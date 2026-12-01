@@ -10,6 +10,8 @@ import com.safezone.nodesecure.platform.alerts.domain.model.aggregates.SecurityA
 import com.safezone.nodesecure.platform.alerts.domain.repositories.SecurityAlertRepository;
 import com.safezone.nodesecure.platform.sensors.domain.repositories.PhysicalEventRepository;
 import com.safezone.nodesecure.platform.shared.application.result.Result;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,6 +21,8 @@ import java.util.function.Consumer;
 
 @Service
 public class SecurityAlertCommandServiceImpl implements SecurityAlertCommandService {
+    private static final Logger LOGGER = LoggerFactory.getLogger(SecurityAlertCommandServiceImpl.class);
+
     private final SecurityAlertRepository repository;
     private final PhysicalEventRepository physicalEventRepository;
     private final ApplicationEventPublisher eventPublisher;
@@ -57,13 +61,17 @@ public class SecurityAlertCommandServiceImpl implements SecurityAlertCommandServ
             return Result.failure(new SecurityAlertCommandFailure.NotFound(command.alertId()));
 
         var alert = found.get();
+        // Only the caller's own physical event is ever read or updated. A link that does not resolve inside
+        // the organization (an event of another tenant or one that no longer exists, created before the
+        // link was validated) does not block closing the organization's own alert: the alert is reconciled
+        // and that foreign event is left untouched.
         var physicalEvent = alert.getPhysicalEventId() == null
                 ? null
                 : physicalEventRepository.findByIdAndCompanyId(
                         alert.getPhysicalEventId(), command.companyId()).orElse(null);
-
         if (alert.getPhysicalEventId() != null && physicalEvent == null)
-            return Result.failure(new SecurityAlertCommandFailure.NotFound(alert.getPhysicalEventId()));
+            LOGGER.warn("Alert {} links physical event {} that is not part of organization {}; it is not updated.",
+                    alert.getId(), alert.getPhysicalEventId(), command.companyId());
 
         try {
             alert.reconcile(command.justification(), command.resolvedBy(), clock.instant());
